@@ -66,6 +66,24 @@ After installing HACS, visit the HACS _Integrations_ pane and add `https://githu
 6. Restart Home Assistant
 7. In the HA UI go to "Settings" -> "Devices & Services" -> "Integrations" click "+" and search for "Universal Light Controller"
 
+### Maintaining a fork
+
+1. [Fork this repository](https://github.com/monty68/uniled/fork) into your GitHub account.
+2. Keep the original repository as the `upstream` Git remote and use your fork as `origin`.
+3. Publish your maintenance branch to your fork. For manual installation, download
+   `custom_components/uniled/` from that branch, replacing the installed integration,
+   then restart Home Assistant. Back up your Home Assistant configuration first.
+4. For HACS updates, add your fork's URL as a custom `Integration` repository instead
+   of the original URL and publish releases containing your fixes.
+
+The light platform uses Home Assistant's Kelvin API. The legacy `color_temp` key
+is retained internally for device compatibility, without importing the removed
+`ATTR_COLOR_TEMP` constant from Home Assistant.
+
+Run the focused compatibility tests with `python -m unittest discover -s tests -v`.
+These tests use a minimal Home Assistant API without the removed constant; they
+do not replace testing setup and Bluetooth control in a running Home Assistant instance.
+
 ### ✍️ Adding Devices and Model Identification Issues
 
 UniLED does it's best to identify the exact model through a number of different mechanisms, however
