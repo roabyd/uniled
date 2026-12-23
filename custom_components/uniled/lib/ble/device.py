@@ -1,5 +1,6 @@
 """UniLED BLE Device Handler."""
 from __future__ import annotations
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -230,9 +231,11 @@ class UniledBleDevice(UniledDevice):
         ble_device: BLEDevice | None,
         advertisement_data: AdvertisementData | None = None,
         model_name: str | None = None,
+        ble_device_callback: Callable[[], BLEDevice | None] | None = None,
     ) -> None:
         """Init the UniLED BLE Model"""
         self._ble_device = ble_device
+        self._ble_device_callback = ble_device_callback
         self._advertisement_data = advertisement_data
         self._loop = asyncio.get_event_loop()
         self._connect_lock = asyncio.Lock()
@@ -350,6 +353,7 @@ class UniledBleDevice(UniledDevice):
     ##
     async def stop(self) -> None:
         """Stop the device"""
+        self._cancel_disconnect_timer()
         if self.available:
             _LOGGER.debug("%s: Stop", self.name)
             async with self._operation_lock:
@@ -378,7 +382,7 @@ class UniledBleDevice(UniledDevice):
 
         try:
             if await self._send_command(commands, retry):
-                self._cancel_disconnect_timer()
+                self._reset_disconnect_timer()
                 return True
             _LOGGER.debug("%s: Send command failed!", self.name)
         except Exception as ex:
@@ -532,17 +536,18 @@ class UniledBleDevice(UniledDevice):
                 # )
                 # self._reset_disconnect_timer()
                 return True
-            await close_stale_connections(self._ble_device)
+            ble_device = self._get_ble_device()
+            await close_stale_connections(ble_device)
             _LOGGER.debug(
                 "%s: Connecting '%s'; RSSI: %s", self.name, self.address, self.rssi
             )
             client: BleakClientWithServiceCache = await establish_connection(
                 BleakClientWithServiceCache,
-                self._ble_device,
+                ble_device,
                 self.name,
                 self._disconnected,
                 use_services_cache=True,
-                ble_device_callback=lambda: self._device,
+                ble_device_callback=self._get_ble_device,
             )
 
             _LOGGER.debug(
@@ -670,7 +675,7 @@ class UniledBleDevice(UniledDevice):
 
     def _disconnect_with_timer(self):
         """Disconnect from device."""
-        if self._operation_lock.locked() and self._client.is_connected:
+        if self._operation_lock.locked():
             _LOGGER.debug(
                 "%s: Operation in progress, resetting disconnect timer; RSSI: %s",
                 self.name,
@@ -804,6 +809,14 @@ class UniledBleDevice(UniledDevice):
     ##
     ## Utilities
     ##
+    def _get_ble_device(self) -> BLEDevice:
+        """Return the latest connectable device, falling back to the last one seen."""
+        if self._ble_device_callback:
+            self._ble_device = self._ble_device_callback() or self._ble_device
+        if self._ble_device is None:
+            raise BleakNotFoundError("No BLE device available")
+        return self._ble_device
+
     def set_device_and_advertisement(
         self, ble_device: BLEDevice, advertisement: AdvertisementData
     ) -> None:
@@ -813,14 +826,6 @@ class UniledBleDevice(UniledDevice):
                 "%s: Ignored '%s' advertisement update, as wrong target; RSSI: %s",
                 self.name,
                 ble_device.address,
-                advertisement.rssi,
-            )
-            return
-        if self._connect_lock.locked() or self._operation_lock.locked():
-            _LOGGER.debug(
-                "%s: Ignored '%s' advertisement update as busy; RSSI: %s",
-                self.name,
-                self.address,
                 advertisement.rssi,
             )
             return

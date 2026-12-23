@@ -187,7 +187,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
 
         uniled = UniledBleDevice(
-            entry.options, ble_device, service_info.advertisement, model_name
+            entry.options,
+            ble_device,
+            service_info.advertisement,
+            model_name,
+            ble_device_callback=lambda: bluetooth.async_ble_device_from_address(
+                hass, address, connectable=True
+            ),
         )
 
         if not uniled.model:
@@ -217,7 +223,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             bluetooth.async_register_callback(
                 hass,
                 _async_update_ble,
-                BluetoothCallbackMatcher({ADDRESS: address}),
+                BluetoothCallbackMatcher({ADDRESS: address, "connectable": True}),
                 bluetooth.BluetoothScanningMode.PASSIVE,
             )
         )

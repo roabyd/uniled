@@ -100,6 +100,11 @@ Run the focused compatibility tests with `python -m unittest discover -s tests -
 These tests use a minimal Home Assistant API without the removed constant; they
 do not replace testing setup and Bluetooth control in a running Home Assistant instance.
 
+BLE connections are released after a short idle period so controllers can advertise
+again. If a device is still unavailable, check that it is powered, in range of a
+connectable Home Assistant Bluetooth adapter or proxy, and not connected to its app.
+Enable debug logging below if it does not recover.
+
 ### ✍️ Adding Devices and Model Identification Issues
 
 UniLED does it's best to identify the exact model through a number of different mechanisms, however

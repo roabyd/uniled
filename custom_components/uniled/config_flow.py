@@ -244,7 +244,7 @@ class UniledOptionsFlowHandler(flow.OptionsFlowWithConfigEntry, UniledMeshHandle
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
         """Configuration menu step"""
-        if not self.coordinator.device.available:
+        if not self.coordinator.device_available:
             return self.async_abort(reason="not_available")
         return self.async_show_menu(
             step_id="conf_menu",
@@ -307,7 +307,7 @@ class UniledOptionsFlowHandler(flow.OptionsFlowWithConfigEntry, UniledMeshHandle
         else:
             return await self.async_step_conf_channel()
 
-        if not self.coordinator.device.available:
+        if not self.coordinator.device_available:
             errors[conf_attr] = "not_available"
 
         if user_input is not None and not errors:
@@ -352,7 +352,7 @@ class UniledOptionsFlowHandler(flow.OptionsFlowWithConfigEntry, UniledMeshHandle
         if user_input is not None and not errors:
             # _LOGGER.warn(self.options)
             for conf_attr, conf_value in user_input.items():
-                if not self.coordinator.device.available:
+                if not self.coordinator.device_available:
                     errors[conf_attr] = "not_available"
                 elif conf_value != channel.get(conf_attr, conf_value):
                     if await self.coordinator.device.async_set_state(
@@ -424,7 +424,7 @@ class UniledOptionsFlowHandler(flow.OptionsFlowWithConfigEntry, UniledMeshHandle
                     errors=errors,
                 )
 
-        if not self.coordinator.device.available:
+        if not self.coordinator.device_available:
             return self.async_abort(reason="not_available")
         return self.async_create_entry(title="", data=self.options)
 

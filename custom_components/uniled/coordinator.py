@@ -10,6 +10,7 @@ from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed, ConfigEntryError
 
 from .const import UNILED_REFRESH_DELAY
+from .lib.ble.device import UNILED_TRANSPORT_BLE
 from .lib.device import UniledDevice
 
 import logging
@@ -43,6 +44,13 @@ class UniledUpdateCoordinator(DataUpdateCoordinator):
     def __del__(self):
         """Destroy the class"""
         _LOGGER.debug("%s: Coordinator destroyed", self.device.name)
+
+    @property
+    def device_available(self) -> bool:
+        """Return whether the device can be configured."""
+        return self.device.available or (
+            self.device.transport == UNILED_TRANSPORT_BLE and self.last_update_success
+        )
 
     async def _async_update(self) -> None:
         """Fetch all device and sensor data from api."""
