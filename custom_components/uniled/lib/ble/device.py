@@ -498,7 +498,9 @@ class UniledBleDevice(UniledDevice):
 
         to_send = len(commands)
         for command in commands:
-            if self._client.is_connected and command:
+            if not self._client.is_connected:
+                raise BleakConnectionError("Device disconnected before command write")
+            if command:
                 _LOGGER.debug("%s: Sending command: %s", self.name, command.hex())
                 reply = await self._client.write_gatt_char(
                     self._write_char, command, True
@@ -554,31 +556,34 @@ class UniledBleDevice(UniledDevice):
                 "%s: Connected '%s'; RSSI: %s", self.name, client.address, self.rssi
             )
             self._client = client
-            await asyncio.sleep(UNILED_BLE_COMMAND_SETTLE_DELAY)
+            ready = False
+            try:
+                await asyncio.sleep(UNILED_BLE_COMMAND_SETTLE_DELAY)
 
-            if not self._resolve_characteristics(client.services):
-                _LOGGER.warning(
-                    "%s: Characteristic(s) missing, clearing cache.", self.name
-                )
-                await client.clear_cache()
-                self._cancel_disconnect_timer()
-                await self._async_execute_disconnect_with_lock()
-                raise CharacteristicMissingError(
-                    "Missing read/write/notify characteristic(s)."
-                )
+                if not self._resolve_characteristics(client.services):
+                    _LOGGER.warning(
+                        "%s: Characteristic(s) missing, clearing cache.", self.name
+                    )
+                    await client.clear_cache()
+                    raise CharacteristicMissingError(
+                        "Missing read/write/notify characteristic(s)."
+                    )
 
-            self._last_notification_data = ()
-            self._reset_disconnect_timer()
+                self._last_notification_data = ()
+                self._reset_disconnect_timer()
 
-            if not await self._async_pair_with_device(context):
-                _LOGGER.warning(
-                    "%s: Pairing with '%s' failed!", self.name, client.address
-                )
-                self._cancel_disconnect_timer()
-                await self._async_execute_disconnect_with_lock()
-                return False
+                if not await self._async_pair_with_device(context):
+                    _LOGGER.warning(
+                        "%s: Pairing with '%s' failed!", self.name, client.address
+                    )
+                    return False
 
-            return await self._async_start_notify(context)
+                ready = await self._async_start_notify(context)
+                return ready
+            finally:
+                if not ready:
+                    self._cancel_disconnect_timer()
+                    await self._async_execute_disconnect_with_lock()
 
     ##
     ## Pair & Notify
@@ -607,9 +612,7 @@ class UniledBleDevice(UniledDevice):
             _LOGGER.warning(
                 "%s: Starting '%s' notifications: %s!", self.name, self.address, str(ex)
             )
-            self._cancel_disconnect_timer()
-            await self._async_execute_disconnect_with_lock()
-            return False
+            raise
 
         # Probaly shouldn't reneable, as cancelled eleswhere!
         # self._reset_disconnect_timer()
@@ -693,7 +696,7 @@ class UniledBleDevice(UniledDevice):
     ##
     def _disconnected(self, client: BleakClientWithServiceCache) -> None:
         """Disconnected callback."""
-        if client.address != self.address:
+        if client is not self._client:
             _LOGGER.debug(
                 "%s: Disconnection from '%s' ignored.", self.name, client.address
             )

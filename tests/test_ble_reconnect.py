@@ -29,6 +29,10 @@ class BleakError(Exception):
     pass
 
 
+class BleakDBusError(BleakError):
+    pass
+
+
 class BleReconnectTest(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls):
@@ -49,10 +53,10 @@ class BleReconnectTest(unittest.IsolatedAsyncioTestCase):
                 BleakGATTCharacteristic=object,
                 BleakGATTServiceCollection=object,
             ),
-            "bleak.exc": module("bleak.exc", BleakDBusError=BleakError),
+            "bleak.exc": module("bleak.exc", BleakDBusError=BleakDBusError),
             "bleak_retry_connector": module(
                 "bleak_retry_connector",
-                BLEAK_RETRY_EXCEPTIONS=(BleakError,),
+                BLEAK_RETRY_EXCEPTIONS=(BleakError, asyncio.TimeoutError),
                 BleakClientWithServiceCache=object,
                 BleakError=BleakError,
                 BleakNotFoundError=type("BleakNotFoundError", (BleakError,), {}),
@@ -178,6 +182,67 @@ class BleReconnectTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(first_timer.cancelled())
             self.assertIsNotNone(device._disconnect_timer)
             self.assertIsNone(device._timed_disconnect_task)
+
+    async def test_notification_failure_disconnects_before_retry(self):
+        for error in (
+            BleakError("GATT failure"),
+            BleakDBusError("D-Bus failure"),
+            asyncio.TimeoutError(),
+        ):
+            with self.subTest(error=type(error).__name__):
+                device = self.make_device()
+                first = SimpleNamespace(
+                    address="AA:BB",
+                    is_connected=True,
+                    services=object(),
+                    start_notify=AsyncMock(side_effect=error),
+                    disconnect=AsyncMock(),
+                    write_gatt_char=AsyncMock(),
+                )
+                second = SimpleNamespace(
+                    address="AA:BB",
+                    is_connected=True,
+                    services=object(),
+                    start_notify=AsyncMock(),
+                    disconnect=AsyncMock(),
+                    write_gatt_char=AsyncMock(),
+                )
+                connect = AsyncMock(side_effect=[first, second])
+
+                def resolve(services):
+                    device._write_char = object()
+                    device._notify_char = object()
+                    return True
+
+                with (
+                    patch.object(self.ble, "close_stale_connections", new=AsyncMock()),
+                    patch.object(self.ble, "establish_connection", new=connect),
+                    patch.object(self.ble.asyncio, "sleep", new=AsyncMock()),
+                    patch.object(device, "_resolve_characteristics", side_effect=resolve),
+                ):
+                    self.assertTrue(await device.send(b"\x01", retry=1))
+
+                first.disconnect.assert_awaited_once()
+                first.write_gatt_char.assert_not_awaited()
+                second.start_notify.assert_awaited_once()
+                second.write_gatt_char.assert_awaited_once()
+                self.assertEqual(connect.await_count, 2)
+
+    async def test_disconnected_client_cannot_report_successful_write(self):
+        device = self.make_device()
+        device._client = SimpleNamespace(is_connected=False)
+        device._write_char = object()
+        with self.assertRaises(self.ble.BleakConnectionError):
+            await device._execute_commands_locked([b"\x01"])
+
+    async def test_old_client_disconnect_does_not_cancel_current_timer(self):
+        device = self.make_device()
+        device._client = SimpleNamespace(address="AA:BB")
+        device._reset_disconnect_timer()
+        timer = device._disconnect_timer
+        device._disconnected(SimpleNamespace(address="AA:BB"))
+        self.assertIs(device._disconnect_timer, timer)
+        self.assertFalse(timer.cancelled())
 
     async def test_options_availability_uses_last_poll_for_idle_ble_only(self):
         coordinator = self.coordinator.UniledUpdateCoordinator.__new__(
